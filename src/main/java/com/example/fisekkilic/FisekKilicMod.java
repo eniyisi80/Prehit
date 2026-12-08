@@ -12,16 +12,21 @@ import net.minecraft.item.Items;
 import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
+import net.minecraft.util.Hand;
 
 public class FisekKilicMod implements ClientModInitializer {
 
-    private static final int WAIT_TICKS = 2;
+    private static final int MIN_WAIT = 2;
+    private static final int EXTRA_TICKS = 2;
+    private static final int MAX_WAIT = 60;
 
     private static boolean enabled = false;
     private static boolean performing = false;
     private static int returnSlot = -1;
     private static Entity pendingTarget = null;
-    private static int waitLeft = 0;
+    private static int elapsed = 0;
+    private static boolean ready = false;
+    private static int extra = 0;
 
     @Override
     public void onInitializeClient() {
@@ -54,7 +59,9 @@ public class FisekKilicMod implements ClientModInitializer {
             returnSlot = inv.selectedSlot;
             inv.selectedSlot = swordSlot;
             pendingTarget = entity;
-            waitLeft = WAIT_TICKS;
+            elapsed = 0;
+            ready = false;
+            extra = EXTRA_TICKS;
             return ActionResult.FAIL;
         });
 
@@ -64,13 +71,25 @@ public class FisekKilicMod implements ClientModInitializer {
                 reset();
                 return;
             }
-            if (--waitLeft > 0) return;
+            elapsed++;
+
+            if (!ready) {
+                boolean charged = elapsed >= MIN_WAIT
+                        && client.player.getAttackCooldownProgress(0.0f) >= 1.0f;
+                if (charged) {
+                    ready = true;
+                } else if (elapsed < MAX_WAIT) {
+                    return;
+                }
+            }
+            if (--extra > 0) return;
 
             Entity target = pendingTarget;
             if (target.isAlive() && client.player.squaredDistanceTo(target) < 36.0) {
                 performing = true;
                 try {
                     client.interactionManager.attackEntity(client.player, target);
+                    client.player.swingHand(Hand.MAIN_HAND);
                 } finally {
                     performing = false;
                 }
@@ -83,7 +102,9 @@ public class FisekKilicMod implements ClientModInitializer {
     private static void reset() {
         pendingTarget = null;
         returnSlot = -1;
-        waitLeft = 0;
+        elapsed = 0;
+        ready = false;
+        extra = 0;
     }
 
     private static int findBestSword(PlayerInventory inv) {
