@@ -1,0 +1,81 @@
+package com.example.fisekkilic;
+
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.minecraft.entity.player.PlayerInventory;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.registry.tag.ItemTags;
+import net.minecraft.text.Text;
+import net.minecraft.util.ActionResult;
+
+public class FisekKilicMod implements ClientModInitializer {
+
+    private static boolean enabled = false;
+    private static int returnSlot = -1;
+
+    @Override
+    public void onInitializeClient() {
+
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
+            dispatcher.register(ClientCommandManager.literal("ping=aç").executes(ctx -> {
+                enabled = true;
+                ctx.getSource().sendFeedback(Text.literal("§aFişek-Kılıç modu AÇIK"));
+                return 1;
+            }));
+            dispatcher.register(ClientCommandManager.literal("ms=kapa").executes(ctx -> {
+                enabled = false;
+                ctx.getSource().sendFeedback(Text.literal("§cFişek-Kılıç modu KAPALI"));
+                return 1;
+            }));
+        });
+
+        AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
+            if (!enabled || !world.isClient) return ActionResult.PASS;
+            if (!player.isFallFlying()) return ActionResult.PASS;
+
+            PlayerInventory inv = player.getInventory();
+            if (!inv.getMainHandStack().isOf(Items.FIREWORK_ROCKET)) return ActionResult.PASS;
+
+            int swordSlot = findBestSword(inv);
+            if (swordSlot == -1) return ActionResult.PASS;
+
+            returnSlot = inv.selectedSlot;
+            inv.selectedSlot = swordSlot;
+            return ActionResult.PASS;
+        });
+
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (returnSlot != -1 && client.player != null) {
+                client.player.getInventory().selectedSlot = returnSlot;
+                returnSlot = -1;
+            }
+        });
+    }
+
+    private static int findBestSword(PlayerInventory inv) {
+        int best = -1;
+        int bestScore = -1;
+        for (int i = 0; i < 9; i++) {
+            ItemStack s = inv.getStack(i);
+            if (!s.isIn(ItemTags.SWORDS)) continue;
+            int score = score(s);
+            if (score > bestScore) {
+                bestScore = score;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    private static int score(ItemStack s) {
+        if (s.isOf(Items.NETHERITE_SWORD)) return 5;
+        if (s.isOf(Items.DIAMOND_SWORD)) return 4;
+        if (s.isOf(Items.IRON_SWORD)) return 3;
+        if (s.isOf(Items.STONE_SWORD)) return 2;
+        return 1;
+    }
+}
