@@ -5,6 +5,7 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -14,8 +15,13 @@ import net.minecraft.util.ActionResult;
 
 public class FisekKilicMod implements ClientModInitializer {
 
+    private static final int WAIT_TICKS = 2;
+
     private static boolean enabled = false;
+    private static boolean performing = false;
     private static int returnSlot = -1;
+    private static Entity pendingTarget = null;
+    private static int waitLeft = 0;
 
     @Override
     public void onInitializeClient() {
@@ -28,14 +34,16 @@ public class FisekKilicMod implements ClientModInitializer {
             }));
             dispatcher.register(ClientCommandManager.literal("ms=kapa").executes(ctx -> {
                 enabled = false;
+                reset();
                 ctx.getSource().sendFeedback(Text.literal("§cFişek-Kılıç modu KAPALI"));
                 return 1;
             }));
         });
 
         AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
-            if (!enabled || !world.isClient) return ActionResult.PASS;
-            if (!player.isFallFlying()) return ActionResult.PASS;
+            if (!world.isClient || performing) return ActionResult.PASS;
+            if (pendingTarget != null) return ActionResult.FAIL;
+            if (!enabled || !player.isFallFlying()) return ActionResult.PASS;
 
             PlayerInventory inv = player.getInventory();
             if (!inv.getMainHandStack().isOf(Items.FIREWORK_ROCKET)) return ActionResult.PASS;
@@ -45,15 +53,37 @@ public class FisekKilicMod implements ClientModInitializer {
 
             returnSlot = inv.selectedSlot;
             inv.selectedSlot = swordSlot;
-            return ActionResult.PASS;
+            pendingTarget = entity;
+            waitLeft = WAIT_TICKS;
+            return ActionResult.FAIL;
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (returnSlot != -1 && client.player != null) {
-                client.player.getInventory().selectedSlot = returnSlot;
-                returnSlot = -1;
+            if (pendingTarget == null) return;
+            if (client.player == null || client.interactionManager == null) {
+                reset();
+                return;
             }
+            if (--waitLeft > 0) return;
+
+            Entity target = pendingTarget;
+            if (target.isAlive() && client.player.squaredDistanceTo(target) < 36.0) {
+                performing = true;
+                try {
+                    client.interactionManager.attackEntity(client.player, target);
+                } finally {
+                    performing = false;
+                }
+            }
+            client.player.getInventory().selectedSlot = returnSlot;
+            reset();
         });
+    }
+
+    private static void reset() {
+        pendingTarget = null;
+        returnSlot = -1;
+        waitLeft = 0;
     }
 
     private static int findBestSword(PlayerInventory inv) {
